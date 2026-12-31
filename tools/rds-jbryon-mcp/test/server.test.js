@@ -49,6 +49,8 @@ test("unknown tools and methods are rejected without side effects", async () => 
   assert.equal(unknownTool.error.code, -32602);
   const unknownMethod = await server.onRequest({ jsonrpc: "2.0", id: 5, method: "resources/list" });
   assert.equal(unknownMethod.error.code, -32601);
+  const batch = await server.onRequest([{ jsonrpc: "2.0", id: 6, method: "ping" }]);
+  assert.equal(batch.error.code, -32600);
   assert.equal(service.submitted.length, 0);
 });
 
