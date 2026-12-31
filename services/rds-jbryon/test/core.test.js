@@ -306,3 +306,57 @@ test("deleting an already deleted field is a no-op, not a conflict", () => {
   assert.equal(result.status, "applied_noop");
   assert.equal(result.changed, false);
 });
+
+test("item operations on disjoint fields at the same path merge in one request", () => {
+  const result = applyChanges({
+    base: { schemaVersion: "algorithm-learning-snapshot/1", records: {}, dailyPlans: {} },
+    current: { schemaVersion: "algorithm-learning-snapshot/1", records: {}, dailyPlans: {} },
+    changes: [
+      { op: "item_set", field: "records", itemId: "rec-a", value: { recordId: "rec-a" } },
+      { op: "item_set", field: "dailyPlans", itemId: "2026-12-31", value: { date: "2026-12-31" } },
+      { op: "set", path: ["note"], value: "ok" }
+    ]
+  });
+  assert.equal(result.status, "applied");
+  assert.deepEqual(result.value, {
+    schemaVersion: "algorithm-learning-snapshot/1",
+    records: { "rec-a": { recordId: "rec-a" } },
+    dailyPlans: { "2026-12-31": { date: "2026-12-31" } },
+    note: "ok"
+  });
+});
+
+test("item operations still conflict with overlapping set/remove paths in one request", () => {
+  const collectionOverlap = applyChanges({
+    base: { records: {} },
+    current: { records: {} },
+    changes: [
+      { op: "set", path: ["records"], value: {} },
+      { op: "item_set", field: "records", itemId: "rec-a", value: { recordId: "rec-a" } }
+    ]
+  });
+  assert.equal(collectionOverlap.status, "conflict");
+  assert.equal(collectionOverlap.conflicts[0].reason, "overlapping_paths");
+
+  const descendantOverlap = applyChanges({
+    base: { records: { "rec-a": { title: "old" } } },
+    current: { records: { "rec-a": { title: "old" } } },
+    changes: [
+      { op: "set", path: ["records", "rec-a", "title"], value: "new" },
+      { op: "item_remove", field: "records", itemId: "rec-a" }
+    ]
+  });
+  assert.equal(descendantOverlap.status, "conflict");
+  assert.equal(descendantOverlap.conflicts[0].reason, "overlapping_paths");
+
+  const sameItemMix = applyChanges({
+    base: { records: { "rec-a": { title: "old" } } },
+    current: { records: { "rec-a": { title: "old" } } },
+    changes: [
+      { op: "item_set", field: "records", itemId: "rec-a", value: { title: "new" } },
+      { op: "item_remove", field: "records", itemId: "rec-a" }
+    ]
+  });
+  assert.equal(sameItemMix.status, "conflict");
+  assert.equal(sameItemMix.conflicts[0].reason, "overlapping_paths");
+});

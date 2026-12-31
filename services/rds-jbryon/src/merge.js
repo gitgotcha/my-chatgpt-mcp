@@ -97,11 +97,18 @@ function removePath(value, path) {
 export function applyChanges({ base = {}, current = {}, changes = [] }) {
   if (!Array.isArray(changes) || changes.length === 0) fail("invalid_changes");
   const conflicts = [];
-  const normalized = changes.map((change) => ({
-    ...change,
-    path: change.path ?? [],
-    key: pathKey(change.path ?? [])
-  }));
+  const normalized = changes.map((change) => {
+    const path = change.path ?? [];
+    const effectivePath = (change.field && change.itemId)
+      ? [...path, change.field, change.itemId]
+      : path;
+    return {
+      ...change,
+      path,
+      effectivePath,
+      key: pathKey(effectivePath)
+    };
+  });
 
   // Two operations that touch the same or an ancestor/descendant path cannot be
   // ordered safely inside one request: record both, apply neither.
@@ -109,14 +116,12 @@ export function applyChanges({ base = {}, current = {}, changes = [] }) {
     for (let inner = outer + 1; inner < normalized.length; inner += 1) {
       const left = normalized[outer];
       const right = normalized[inner];
-      if (left.field && right.field && left.field === right.field
-        && (left.itemId || right.itemId)) continue; // distinct itemIds are fine
-      if (overlaps(left.path, right.path)) {
+      if (overlaps(left.effectivePath, right.effectivePath)) {
         conflicts.push({
-          path: left.path,
+          path: left.effectivePath,
           reason: "overlapping_paths",
-          base: readPath(base, left.path) ?? null,
-          current: readPath(current, left.path) ?? null,
+          base: readPath(base, left.effectivePath) ?? null,
+          current: readPath(current, left.effectivePath) ?? null,
           proposed: left.value ?? null
         });
       }
