@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RDS-JBryon 本地管理台</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --panel-2: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+      --sans: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; }
+    button, input, select, textarea { font-family: inherit; font-size: 13px; color: var(--text); }
+    button {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); background: #263449; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: #0284c7; border-color: #0ea5e9; color: #fff; }
+    button.primary:hover:not(:disabled) { background: #0369a1; }
+    button.danger { border-color: #7f1d1d; color: var(--danger); }
+    button.danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.12); border-color: var(--danger); }
+    button.small { padding: 3px 8px; font-size: 12px; }
+
+    .app { display: flex; flex-direction: column; height: 100%; }
+    header {
+      display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+      background: var(--panel); border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .brand { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(52, 211, 153, 0.7); }
+    .dot.err { background: var(--danger); }
+    .pill {
+      padding: 3px 8px; border-radius: 999px; background: var(--panel-2);
+      border: 1px solid var(--border); color: var(--muted); font-family: var(--mono); font-size: 11px;
+    }
+    .spacer { flex: 1; }
+
+    .layout { display: grid; grid-template-columns: 300px 1fr; flex: 1; min-height: 0; }
+    aside {
+      background: var(--panel); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; min-height: 0;
+    }
+    .aside-bar {
+      display: flex; align-items: center; gap: 6px; padding: 10px 12px;
+      border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .tree { overflow: auto; flex: 1; padding: 8px 6px; }
+    .tree-row {
+      display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px;
+      cursor: pointer; user-select: none; white-space: nowrap;
+    }
+    .tree-row:hover { background: rgba(148, 163, 184, 0.08); }
+    .tree-row.selected { background: var(--accent-soft); outline: 1px solid rgba(56, 189, 248, 0.45); }
+    .twisty { width: 16px; text-align: center; color: var(--muted); flex-shrink: 0; }
+    .kind-badge {
+      font-size: 10px; padding: 1px 5px; border-radius: 4px; font-family: var(--mono); flex-shrink: 0;
+      border: 1px solid var(--border); color: var(--muted);
+    }
+    .kind-domain { color: #a78bfa; border-color: rgba(167, 139, 250, 0.4); }
+    .kind-directory { color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); }
+    .kind-snapshot { color: #34d399; border-color: rgba(52, 211, 153, 0.4); }
+    .node-name { overflow: hidden; text-overflow: ellipsis; }
+    .node-rev { margin-left: auto; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+    main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .tabs {
+      display: flex; align-items: center; gap: 4px; padding: 8px 14px 0;
+      background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    .tab {
+      border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0;
+      background: transparent; color: var(--muted); padding: 7px 14px;
+    }
+    .tab.active { background: var(--bg); color: var(--text); border-color: var(--border); margin-bottom: -1px; padding-bottom: 8px; }
+    .content { flex: 1; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+
+    .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .path-crumb { font-family: var(--mono); color: var(--accent); font-size: 12px; word-break: break-all; }
+    .meta { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+    .editor-wrap { flex: 1; display: flex; flex-direction: column; min-height: 300px; }
+    textarea.json-editor {
+      flex: 1; width: 100%; min-height: 320px; resize: none;
+      background: #0b1120; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.5;
+      tab-size: 2; outline: none;
+    }
+    textarea.json-editor:focus { border-color: var(--accent); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; background: var(--panel-2); position: sticky; top: 0; }
+    td.mono { font-family: var(--mono); font-size: 12px; }
+    .status-chip {
+      display: inline-block; padding: 2px 7px; border-radius: 999px; font-family: var(--mono); font-size: 11px;
+      border: 1px solid var(--border);
+    }
+    .st-projected, .st-applied, .st-applied_noop { color: var(--ok); border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.08); }
+    .st-d1_committed, .st-local_pending, .st-sending, .st-pending { color: var(--warn); border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.08); }
+    .st-conflict, .st-delivery_blocked, .st-needs_attention, .st-cancelled { color: var(--danger); border-color: rgba(248, 113, 113, 0.45); background: rgba(248, 113, 113, 0.08); }
+
+    footer {
+      background: var(--panel); border-top: 1px solid var(--border);
+      padding: 7px 14px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted);
+    }
+    .toast-ok { color: var(--ok); }
+    .toast-err { color: var(--danger); }
+    .toast-warn { color: var(--warn); }
+
+    .empty { color: var(--muted); padding: 24px; text-align: center; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.7);
+      display: none; align-items: center; justify-content: center; z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: min(480px, 92vw); background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+    }
+    .modal h3 { margin: 0; font-size: 15px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { color: var(--muted); font-size: 12px; }
+    .field input, .field select, .field textarea {
+      background: #0b1120; border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; outline: none;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand"><span id="connDot" class="dot"></span> RDS-JBryon 管理台</div>
+    <span id="epochPill" class="pill">Epoch: -</span>
+    <span id="revPill" class="pill">CatalogRev: -</span>
+    <span class="spacer"></span>
+    <button id="refreshAllBtn">刷新全部</button>
+    <button id="shutdownBtn" class="small danger" title="停止后台本地管理服务">停止服务</button>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="aside-bar">
+        <button id="newDomainBtn" class="small">+ 域</button>
+        <button id="newDirBtn" class="small">+ 目录</button>
+        <button id="newSnapBtn" class="small">+ 快照</button>
+        <span class="spacer"></span>
+        <button id="refreshTreeBtn" class="small">刷新</button>
+      </div>
+      <div id="tree" class="tree"></div>
+    </aside>
+
+    <main>
+      <div class="tabs">
+        <button class="tab active" data-tab="browser">浏览器</button>
+        <button class="tab" data-tab="history">历史版本</button>
+        <button class="tab" data-tab="conflicts">冲突记录</button>
+        <button class="tab" data-tab="outbox">本机队列 (Outbox)</button>
+      </div>
+      <div id="content" class="content"></div>
+    </main>
+  </div>
+
+  <footer>
+    <span id="statusMsg">就绪</span>
+    <span class="spacer"></span>
+    <span id="trackerText" class="meta"></span>
+  </footer>
+</div>
+
+<div id="modalBackdrop" class="modal-backdrop">
+  <div class="modal">
+    <h3 id="modalTitle"></h3>
+    <div id="modalBody" style="display:flex;flex-direction:column;gap:10px;"></div>
+    <div class="modal-actions">
+      <button id="modalCancel">取消</button>
+      <button id="modalConfirm" class="primary">确定</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const state = {
+    capabilities: null,
+    nodesById: new Map(),
+    childrenByParent: new Map(), // key: parentId or "__root__"
+    expanded: new Set(["__root__"]),
+    selectedId: null,
+    tab: "browser",
+    snapshot: null,
+    snapshotDraft: "",
+    history: null,
+    conflicts: null,
+    outbox: null,
+    tracker: null,
+    pollTimer: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const rootKey = (id) => id === null || id === undefined ? "__root__" : id;
+
+  function setStatus(text, level = "") {
+    const el = $("statusMsg");
+    el.textContent = text;
+    el.className = level === "ok" ? "toast-ok" : level === "err" ? "toast-err" : level === "warn" ? "toast-warn" : "";
+  }
+
+  function formatTime(value) {
+    if (!value) return "-";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return String(value);
+    return d.toLocaleString("zh-CN", { hour12: false });
+  }
+
+  function escapeHtml(text) {
+    return String(text ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  async function api(path, options = {}) {
+    const res = await fetch(path, {
+      ...options,
+      headers: { "content-type": "application/json", ...(options.headers || {}) }
+    });
+    const data = await res.json().catch(() => ({ ok: false, error: `http_${res.status}` }));
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || `http_${res.status}`);
+    }
+    return data;
+  }
+
+  function pathOf(nodeId) {
+    if (!nodeId) return "/";
+    const parts = [];
+    let cur = state.nodesById.get(nodeId);
+    const seen = new Set();
+    while (cur && !seen.has(cur.nodeId)) {
+      seen.add(cur.nodeId);
+      parts.unshift(cur.name);
+      cur = cur.parentId ? state.nodesById.get(cur.parentId) : null;
+    }
+    return parts.length ? parts.join("/") : nodeId;
+  }
+
+  function selectedNode() {
+    return state.selectedId ? state.nodesById.get(state.selectedId) ?? null : null;
+  }
+
+  function selectedParentForCreate() {
+    const node = selectedNode();
+    if (!node) return null;
+    if (node.kind === "snapshot") return node.parentId ?? null;
+    return node.nodeId;
+  }
+
+  async function loadCapabilities() {
+    const data = await api("/api/capabilities");
+    state.capabilities = data.capabilities;
+    $("connDot").className = "dot ok";
+    $("epochPill").textContent = `Epoch: ${String(data.capabilities.workspaceEpoch || "").slice(0, 12)}...`;
+    $("revPill").textContent = `CatalogRev: ${data.capabilities.catalogRevision}`;
+  }
+
+  async function loadChildren(parentId) {
+    const key = rootKey(parentId);
+    const qs = parentId === null ? "" : `?parentId=${encodeURIComponent(parentId)}`;
+    const data = await api(`/api/nodes${qs}`);
+    const list = (data.nodes || []).sort((a, b) => {
+      if (a.kind === "snapshot" && b.kind !== "snapshot") return 1;
+      if (a.kind !== "snapshot" && b.kind === "snapshot") return -1;
+      return a.name.localeCompare(b.name, "zh-CN");
+    });
+    const prev = state.childrenByParent.get(key) || [];
+    const nextIds = new Set(list.map((n) => n.nodeId));
+    for (const old of prev) {
+      if (!nextIds.has(old.nodeId)) {
+        state.nodesById.delete(old.nodeId);
+        state.childrenByParent.delete(old.nodeId);
+        state.expanded.delete(old.nodeId);
+      }
+    }
+    for (const node of list) state.nodesById.set(node.nodeId, node);
+    state.childrenByParent.set(key, list);
+    if (data.catalogRevision !== undefined && data.catalogRevision !== null) {
+      $("revPill").textContent = `CatalogRev: ${data.catalogRevision}`;
+    }
+    return list;
+  }
+
+  async function refreshAll(reloadOpen = true) {
+    try {
+      setStatus("正在刷新...");
+      await loadCapabilities();
+      await loadChildren(null);
+      for (const key of [...state.expanded]) {
+        if (key === "__root__") continue;
+        if (state.nodesById.has(key) && state.nodesById.get(key).kind !== "snapshot") {
+          await loadChildren(key);
+        }
+      }
+      if (state.selectedId && !state.nodesById.has(state.selectedId)) {
+        state.selectedId = null;
+        state.snapshot = null;
+        state.history = null;
+      }
+      renderTree();
+      if (reloadOpen) {
+        const node = selectedNode();
+        if (node && node.kind === "snapshot") await loadSnapshot(node.nodeId);
+        if (state.tab === "history" && node && node.kind === "snapshot") await loadHistory(node.nodeId);
+        if (state.tab === "conflicts") await loadConflicts();
+        if (state.tab === "outbox") await loadOutbox();
+      }
+      renderContent();
+      setStatus("已同步最新状态", "ok");
+    } catch (err) {
+      $("connDot").className = "dot err";
+      setStatus(`刷新失败：${err.message}`, "err");
+    }
+  }
+
+  async function loadSnapshot(nodeId) {
+    const data = await api(`/api/snapshot?nodeId=${encodeURIComponent(nodeId)}`);
+    state.snapshot = data;
+    state.snapshotDraft = JSON.stringify(data.content ?? {}, null, 2);
+  }
+
+  async function loadHistory(nodeId) {
+    const data = await api(`/api/history?nodeId=${encodeURIComponent(nodeId)}&limit=30`);
+    state.history = data;
+  }
+
+  async function loadConflicts() {
+    const data = await api("/api/conflicts?status=open");
+    state.conflicts = data.conflicts || [];
+  }
+
+  async function loadOutbox() {
+    const data = await api("/api/outbox?limit=50");
+    state.outbox = data.requests || [];
+  }
+
+  async function selectNode(nodeId) {
+    state.selectedId = nodeId;
+    renderTree();
+    const node = selectedNode();
+    if (!node) {
+      state.snapshot = null;
+      renderContent();
+      return;
+    }
+    try {
+      setStatus(`加载 ${pathOf(nodeId)} ...`);
+      if (node.kind === "snapshot") {
+        await loadSnapshot(nodeId);
+        if (state.tab === "history") await loadHistory(nodeId);
+      } else {
+        state.snapshot = null;
+        state.history = null;
+        await loadChildren(nodeId);
+        state.expanded.add(nodeId);
+        renderTree();
+      }
+      renderContent();
+      setStatus(`已选中 ${pathOf(nodeId)}`, "ok");
+    } catch (err) {
+      setStatus(`加载失败：${err.message}`, "err");
+    }
+  }
+
+  function renderTree() {
+    const tree = $("tree");
+    tree.innerHTML = "";
+    const roots = state.childrenByParent.get("__root__") || [];
+    if (!roots.length) {
+      tree.innerHTML = '<div class="empty">暂无顶层域</div>';
+      return;
+    }
+
+    function appendNodes(nodes, depth) {
+      for (const node of nodes) {
+        const isDir = node.kind !== "snapshot";
+        const isExpanded = state.expanded.has(node.nodeId);
+        const row = document.createElement("div");
+        row.className = `tree-row${state.selectedId === node.nodeId ? " selected" : ""}`;
+        row.style.paddingLeft = `${8 + depth * 16}px`;
+        row.innerHTML = `
+          <span class="twisty">${isDir ? (isExpanded ? "▾" : "▸") : "•"}</span>
+          <span class="kind-badge kind-${escapeHtml(node.kind)}">${escapeHtml(node.kind === "domain" ? "域" : node.kind === "directory" ? "目录" : "快照")}</span>
+          <span class="node-name" title="${escapeHtml(node.name)}">${escapeHtml(node.name)}</span>
+          ${node.kind === "snapshot" ? `<span class="node-rev">r${node.revision}</span>` : ""}
+        `;
+        row.addEventListener("click", async (e) => {
+          const clickedTwisty = e.target.classList.contains("twisty");
+          if (isDir && (clickedTwisty || state.selectedId === node.nodeId)) {
+            if (isExpanded) {
+              state.expanded.delete(node.nodeId);
+              renderTree();
+            } else {
+              state.expanded.add(node.nodeId);
+              await loadChildren(node.nodeId);
+              renderTree();
+            }
+            if (clickedTwisty) return;
+          }
+          await selectNode(node.nodeId);
+        });
+        tree.appendChild(row);
+        if (isDir && isExpanded) {
+          const kids = state.childrenByParent.get(node.nodeId) || [];
+          appendNodes(kids, depth + 1);
+        }
+      }
+    }
+    appendNodes(roots, 0);
+  }
+
+  function statusChip(text) {
+    const cls = `st-${String(text || "").replace(/[^a-zA-Z0-9_]/g, "")}`;
+    return `<span class="status-chip ${cls}">${escapeHtml(text || "-")}</span>`;
+  }
+
+  function renderBrowserTab(container) {
+    const node = selectedNode();
+    if (!node) {
+      const roots = state.childrenByParent.get("__root__") || [];
+      container.innerHTML = `
+        <div class="toolbar">
+          <span class="path-crumb">/（根目录）</span>
+          <span class="spacer"></span>
+          <button class="primary small" id="ctxNewDomain">+ 新建顶层域</button>
+        </div>
+        <div class="card" style="padding:0;overflow:auto;">
+          <table>
+            <thead><tr><th>名称</th><th>类型</th><th>Node ID</th><th>操作</th></tr></thead>
+            <tbody>
+              ${roots.length ? roots.map((n) => `
+                <tr>
+                  <td><a href="#" data-open="${escapeHtml(n.nodeId)}" style="color:var(--accent);text-decoration:none;">${escapeHtml(n.name)}</a></td>
+                  <td><span class="kind-badge kind-${n.kind}">${n.kind}</span></td>
+                  <td class="mono">${escapeHtml(n.nodeId)}</td>
+                  <td>
+                    <button class="small" data-rename="${escapeHtml(n.nodeId)}">重命名</button>
+                    <button class="small danger" data-delete="${escapeHtml(n.nodeId)}">删除</button>
+                  </td>
+                </tr>`).join("") : '<tr><td colspan="4" class="empty">根目录为空</td></tr>'}
+            </tbody>
+          </table>
+        </div>`;
+      container.querySelector("#ctxNewDomain")?.addEventListener("click", () => openCreateModal("domain", null));
+      wireTableButtons(container);
+      return;
+    }
+
+    if (node.kind === "snapshot") {
+      const rev = state.snapshot?.revision ?? node.revision;
+      const updatedAt = formatTime(state.snapshot?.updatedAt);
+      container.innerHTML = `
+        <div class="toolbar">
+          <span class="path-crumb">${escapeHtml(pathOf(node.nodeId))}</span>
+          <span class="pill">rev: ${rev}</span>
+          <span class="meta">更新: ${escapeHtml(updatedAt)}</span>
+          <span class="spacer"></span>
+          <button class="small" id="fmtBtn">格式化</button>
+          <button class="small" id="reloadSnapBtn">重载</button>
+          <button class="small primary" id="saveSnapBtn">保存修改</button>
+          <button class="small danger" id="delSnapBtn">删除快照</button>
+        </div>
+        <div class="meta">Node ID: ${escapeHtml(node.nodeId)}</div>
+        <div class="editor-wrap">
+          <textarea id="jsonEditor" class="json-editor" spellcheck="false"></textarea>
+        </div>`;
+      const editor = container.querySelector("#jsonEditor");
+      editor.value = state.snapshotDraft;
+      editor.addEventListener("input", () => { state.snapshotDraft = editor.value; });
+      container.querySelector("#fmtBtn").addEventListener("click", () => {
+        try {
+          const parsed = JSON.parse(editor.value);
+          state.snapshotDraft = JSON.stringify(parsed, null, 2);
+          editor.value = state.snapshotDraft;
+          setStatus("已格式化 JSON", "ok");
+        } catch (err) {
+          setStatus(`JSON 语法错误：${err.message}`, "err");
+        }
+      });
+      container.querySelector("#reloadSnapBtn").addEventListener("click", async () => {
+        try {
+          await loadSnapshot(node.nodeId);
+          renderContent();
+          setStatus("已重新拉取云端快照", "ok");
+        } catch (err) { setStatus(`重载失败：${err.message}`, "err"); }
+      });
+      container.querySelector("#saveSnapBtn").addEventListener("click", async () => {
+        let nextObj;
+        try {
+          nextObj = JSON.parse(editor.value);
+          if (!nextObj || typeof nextObj !== "object" || Array.isArray(nextObj)) {
+            throw new Error("根节点必须是 JSON 对象 {}");
+          }
+        } catch (err) {
+          setStatus(`无法保存：${err.message}`, "err");
+          return;
+        }
+        await submitAction({
+          action: "save_snapshot",
+          nodeId: node.nodeId,
+          baseRevision: state.snapshot?.revision ?? node.revision,
+          before: state.snapshot?.content ?? {},
+          after: nextObj
+        }, "保存快照修改");
+      });
+      container.querySelector("#delSnapBtn").addEventListener("click", () => openDeleteModal(node));
+      return;
+    }
+
+    const children = state.childrenByParent.get(node.nodeId) || [];
+    container.innerHTML = `
+      <div class="toolbar">
+        <span class="path-crumb">${escapeHtml(pathOf(node.nodeId))}</span>
+        <span class="kind-badge kind-${escapeHtml(node.kind)}">${escapeHtml(node.kind)}</span>
+        <span class="spacer"></span>
+        <button class="small" id="ctxNewDir">+ 子目录</button>
+        <button class="small" id="ctxNewSnap">+ 快照</button>
+        <button class="small" id="ctxRename">重命名</button>
+        ${node.kind === "directory" ? '<button class="small" id="ctxMove">移动</button>' : ""}
+        <button class="small danger" id="ctxDelete">删除</button>
+      </div>
+      <div class="meta">Node ID: ${escapeHtml(node.nodeId)}</div>
+      <div class="card" style="padding:0;overflow:auto;">
+        <table>
+          <thead><tr><th>名称</th><th>类型</th><th>版本</th><th>Node ID</th><th>操作</th></tr></thead>
+          <tbody>
+            ${children.length ? children.map((c) => `
+              <tr>
+                <td><a href="#" data-open="${escapeHtml(c.nodeId)}" style="color:var(--accent);text-decoration:none;">${escapeHtml(c.name)}</a></td>
+                <td><span class="kind-badge kind-${c.kind}">${c.kind}</span></td>
+                <td class="mono">${c.kind === "snapshot" ? `r${c.revision}` : "-"}</td>
+                <td class="mono">${escapeHtml(c.nodeId)}</td>
+                <td>
+                  ${c.kind !== "snapshot" ? `<button class="small" data-rename="${escapeHtml(c.nodeId)}">重命名</button>` : ""}
+                  ${c.kind === "directory" ? `<button class="small" data-move="${escapeHtml(c.nodeId)}">移动</button>` : ""}
+                  <button class="small danger" data-delete="${escapeHtml(c.nodeId)}">删除</button>
+                </td>
+              </tr>`).join("") : '<tr><td colspan="5" class="empty">当前目录为空</td></tr>'}
+          </tbody>
+        </table>
+      </div>`;
+    container.querySelector("#ctxNewDir").addEventListener("click", () => openCreateModal("directory", node.nodeId));
+    container.querySelector("#ctxNewSnap").addEventListener("click", () => openCreateModal("snapshot", node.nodeId));
+    container.querySelector("#ctxRename").addEventListener("click", () => openRenameModal(node));
+    container.querySelector("#ctxMove")?.addEventListener("click", () => openMoveModal(node));
+    container.querySelector("#ctxDelete").addEventListener("click", () => openDeleteModal(node));
+    wireTableButtons(container);
+  }
+
+  function wireTableButtons(container) {
+    container.querySelectorAll("[data-open]").forEach((el) => {
+      el.addEventListener("click", (e) => { e.preventDefault(); selectNode(el.dataset.open); });
+    });
+    container.querySelectorAll("[data-rename]").forEach((el) => {
+      el.addEventListener("click", () => openRenameModal(state.nodesById.get(el.dataset.rename)));
+    });
+    container.querySelectorAll("[data-move]").forEach((el) => {
+      el.addEventListener("click", () => openMoveModal(state.nodesById.get(el.dataset.move)));
+    });
+    container.querySelectorAll("[data-delete]").forEach((el) => {
+      el.addEventListener("click", () => openDeleteModal(state.nodesById.get(el.dataset.delete)));
+    });
+  }
+
+  function renderHistoryTab(container) {
+    const node = selectedNode();
+    if (!node || node.kind !== "snapshot") {
+      container.innerHTML = '<div class="empty">请在左侧选择一个快照以查看历史版本</div>';
+      return;
+    }
+    const versions = state.history?.versions || [];
+    container.innerHTML = `
+      <div class="toolbar">
+        <span class="path-crumb">${escapeHtml(pathOf(node.nodeId))} — 历史版本</span>
+        <span class="pill">当前 rev: ${state.history?.currentRevision ?? node.revision}</span>
+        <span class="spacer"></span>
+        <button class="small" id="reloadHistoryBtn">刷新</button>
+      </div>
+      <div class="card" style="padding:0;overflow:auto;">
+        <table>
+          <thead><tr><th>Revision</th><th>Request ID</th><th>大小 (bytes)</th><th>时间</th></tr></thead>
+          <tbody>
+            ${versions.length ? versions.map((v) => `
+              <tr>
+                <td class="mono">r${v.revision}</td>
+                <td class="mono">${escapeHtml(v.requestId || "-")}</td>
+                <td class="mono">${v.bytes}</td>
+                <td class="mono">${escapeHtml(formatTime(v.createdAt))}</td>
+              </tr>`).join("") : '<tr><td colspan="4" class="empty">暂无历史版本</td></tr>'}
+          </tbody>
+        </table>
+      </div>`;
+    container.querySelector("#reloadHistoryBtn").addEventListener("click", async () => {
+      await loadHistory(node.nodeId);
+      renderContent();
+    });
+  }
+
+  function renderConflictsTab(container) {
+    const conflicts = state.conflicts || [];
+    container.innerHTML = `
+      <div class="toolbar">
+        <span class="path-crumb">未解决冲突（open）</span>
+        <span class="spacer"></span>
+        <button class="small" id="reloadConflictsBtn">刷新</button>
+      </div>
+      <div class="card" style="padding:0;overflow:auto;">
+        <table>
+          <thead><tr><th>冲突 ID</th><th>Node ID</th><th>Request ID</th><th>Rev</th><th>详情</th><th>时间</th></tr></thead>
+          <tbody>
+            ${conflicts.length ? conflicts.map((c) => `
+              <tr>
+                <td class="mono">${escapeHtml(c.conflictId)}</td>
+                <td class="mono">${escapeHtml(c.nodeId)}</td>
+                <td class="mono">${escapeHtml(c.requestId)}</td>
+                <td class="mono">b${c.baseRevision ?? "-"} / c${c.currentRevision ?? "-"}</td>
+                <td class="mono" style="white-space:pre-wrap;max-width:420px;">${escapeHtml(JSON.stringify(c.details, null, 2))}</td>
+                <td class="mono">${escapeHtml(formatTime(c.createdAt))}</td>
+              </tr>`).join("") : '<tr><td colspan="6" class="empty">当前没有未解决冲突 🎉</td></tr>'}
+          </tbody>
+        </table>
+      </div>`;
+    container.querySelector("#reloadConflictsBtn").addEventListener("click", async () => {
+      await loadConflicts();
+      renderContent();
+    });
+  }
+
+  function renderOutboxTab(container) {
+    const rows = state.outbox || [];
+    container.innerHTML = `
+      <div class="toolbar">
+        <span class="path-crumb">本机发件箱 Outbox（最近 50 条）</span>
+        <span class="spacer"></span>
+        <button class="small" id="reloadOutboxBtn">刷新</button>
+      </div>
+      <div class="card" style="padding:0;overflow:auto;">
+        <table>
+          <thead><tr><th>Request ID</th><th>操作</th><th>本地状态</th><th>云端 Effect</th><th>重试</th><th>错误</th><th>更新时间</th><th>操作</th></tr></thead>
+          <tbody>
+            ${rows.length ? rows.map((r) => `
+              <tr>
+                <td class="mono">${escapeHtml(r.requestId)}</td>
+                <td class="mono">${escapeHtml(r.operation)}</td>
+                <td>${statusChip(r.state)}</td>
+                <td>${r.effect ? statusChip(r.effect) : '<span class="meta">-</span>'}</td>
+                <td class="mono">${r.attemptCount}</td>
+                <td class="mono">${escapeHtml(r.lastError || "-")}</td>
+                <td class="mono">${escapeHtml(formatTime(r.updatedAt))}</td>
+                <td><button class="small" data-check-req="${escapeHtml(r.requestId)}">查云端</button></td>
+              </tr>`).join("") : '<tr><td colspan="8" class="empty">本机队列为空</td></tr>'}
+          </tbody>
+        </table>
+      </div>`;
+    container.querySelector("#reloadOutboxBtn").addEventListener("click", async () => {
+      await loadOutbox();
+      renderContent();
+    });
+    container.querySelectorAll("[data-check-req]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const data = await api(`/api/status?requestId=${encodeURIComponent(btn.dataset.checkReq)}`);
+          setStatus(`${data.status.requestId} → ${data.status.display} (${data.status.effect || "-"})`, "ok");
+          await loadOutbox();
+          renderContent();
+        } catch (err) {
+          setStatus(`查询失败：${err.message}`, "err");
+        }
+      });
+    });
+  }
+
+  function renderContent() {
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tab === state.tab);
+    });
+    const container = $("content");
+    if (state.tab === "browser") renderBrowserTab(container);
+    else if (state.tab === "history") renderHistoryTab(container);
+    else if (state.tab === "conflicts") renderConflictsTab(container);
+    else if (state.tab === "outbox") renderOutboxTab(container);
+  }
+
+  let modalResolve = null;
+  function openModal(title, bodyHtml, onConfirm) {
+    $("modalTitle").textContent = title;
+    $("modalBody").innerHTML = bodyHtml;
+    $("modalBackdrop").classList.add("open");
+    modalResolve = onConfirm;
+    const firstInput = $("modalBody").querySelector("input, textarea, select");
+    firstInput?.focus();
+  }
+  function closeModal() {
+    $("modalBackdrop").classList.remove("open");
+    modalResolve = null;
+  }
+  $("modalCancel").addEventListener("click", closeModal);
+  $("modalBackdrop").addEventListener("click", (e) => { if (e.target === $("modalBackdrop")) closeModal(); });
+  $("modalConfirm").addEventListener("click", async () => {
+    if (!modalResolve) return;
+    const ok = await modalResolve();
+    if (ok !== false) closeModal();
+  });
+
+  function openCreateModal(kind, parentId) {
+    const label = kind === "domain" ? "新建顶层域" : kind === "directory" ? "新建子目录" : "新建快照";
+    const where = parentId ? pathOf(parentId) : "/（根目录）";
+    const extra = kind === "snapshot"
+      ? `<div class="field"><label>初始 JSON 内容</label><textarea id="mContent" rows="6" style="font-family:var(--mono);">{}</textarea></div>`
+      : "";
+    openModal(label, `
+      <div class="meta">位置：${escapeHtml(where)}</div>
+      <div class="field"><label>名称</label><input id="mName" placeholder="${kind === "snapshot" ? "例如：学习快照.json" : "输入名称"}" /></div>
+      ${extra}
+    `, async () => {
+      const name = $("mName").value.trim();
+      if (!name) { setStatus("名称不能为空", "err"); return false; }
+      if (kind === "snapshot") {
+        let content = {};
+        try {
+          content = JSON.parse($("mContent").value || "{}");
+          if (!content || typeof content !== "object" || Array.isArray(content)) {
+            throw new Error("必须是 JSON 对象 {}");
+          }
+        } catch (err) {
+          setStatus(`初始 JSON 错误：${err.message}`, "err");
+          return false;
+        }
+        return submitAction({ action: "create_snapshot", parentId, name, content }, `创建快照 ${name}`);
+      } else {
+        return submitAction({ action: "create_directory", parentId: kind === "domain" ? null : parentId, name }, `${label} ${name}`);
+      }
+    });
+  }
+
+  function openRenameModal(node) {
+    if (!node) return;
+    openModal(`重命名 ${node.name}`, `
+      <div class="field"><label>新名称</label><input id="mName" value="${escapeHtml(node.name)}" /></div>
+    `, async () => {
+      const name = $("mName").value.trim();
+      if (!name || name === node.name) return false;
+      return submitAction({ action: "rename_directory", nodeId: node.nodeId, name }, `重命名 ${node.name} → ${name}`);
+    });
+  }
+
+  function openMoveModal(node) {
+    if (!node || node.kind !== "directory") return;
+    const targets = [...state.nodesById.values()]
+      .filter((n) => n.kind !== "snapshot" && n.nodeId !== node.nodeId && n.nodeId !== node.parentId)
+      .sort((a, b) => pathOf(a.nodeId).localeCompare(pathOf(b.nodeId), "zh-CN"));
+    if (!targets.length) {
+      setStatus("没有可移动到的其他已加载目录，请先展开目标目录树", "warn");
+      return;
+    }
+    openModal(`移动目录 ${node.name}`, `
+      <div class="field">
+        <label>目标父目录（仅列出已展开加载的域/目录）</label>
+        <select id="mTarget">
+          ${targets.map((t) => `<option value="${escapeHtml(t.nodeId)}">${escapeHtml(pathOf(t.nodeId))}</option>`).join("")}
+        </select>
+      </div>
+    `, async () => {
+      const parentId = $("mTarget").value;
+      return submitAction({ action: "move_directory", nodeId: node.nodeId, parentId }, `移动 ${node.name} 到 ${pathOf(parentId)}`);
+    });
+  }
+
+  function openDeleteModal(node) {
+    if (!node) return;
+    const warn = node.kind === "snapshot"
+      ? `确定删除快照 <b>${escapeHtml(node.name)}</b> 吗？`
+      : `确定删除 ${node.kind === "domain" ? "顶层域" : "目录"} <b>${escapeHtml(node.name)}</b> 吗？其下所有子目录与快照都会被删除。`;
+    openModal("确认删除", `<div>${warn}</div><div class="meta">路径：${escapeHtml(pathOf(node.nodeId))}</div>`, async () => {
+      return submitAction({ action: "delete_node", nodeId: node.nodeId, kind: node.kind }, `删除 ${node.name}`);
+    });
+  }
+
+  async function submitAction(payload, label) {
+    try {
+      setStatus(`正在提交：${label}...`, "warn");
+      const res = await api("/api/request", { method: "POST", body: JSON.stringify(payload) });
+      if (res.noop) {
+        setStatus("内容没有变化，未提交写入", "ok");
+        return true;
+      }
+      const reqId = res.requestId;
+      setStatus(`已提交 ${label}（${reqId}），等待云端投影...`, "warn");
+      trackRequest(reqId, label);
+      return true;
+    } catch (err) {
+      setStatus(`${label} 失败：${err.message}`, "err");
+      return false;
+    }
+  }
+
+  function trackRequest(requestId, label) {
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    let attempts = 0;
+    $("trackerText").textContent = `追踪中: ${requestId}`;
+    const check = async () => {
+      attempts += 1;
+      try {
+        const data = await api(`/api/status?requestId=${encodeURIComponent(requestId)}`);
+        const display = data.status?.display || "unknown";
+        $("trackerText").textContent = `${requestId} → ${display}`;
+        if (["projected", "conflict", "needs_attention", "cancelled", "delivery_blocked"].includes(display)) {
+          clearInterval(state.pollTimer);
+          state.pollTimer = null;
+          if (display === "projected") {
+            setStatus(`${label} 已生效（projected）`, "ok");
+            await refreshAll(true);
+          } else {
+            setStatus(`${label} 终态：${display}（${data.status?.detail || ""}）`, "err");
+            if (state.tab === "outbox") { await loadOutbox(); renderContent(); }
+          }
+          return;
+        }
+      } catch (err) {
+        $("trackerText").textContent = `${requestId} 查询异常: ${err.message}`;
+      }
+      if (attempts >= 20) {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+        setStatus(`${label} 仍在云端处理中，可在“本机队列”稍后查询`, "warn");
+      }
+    };
+    check();
+    state.pollTimer = setInterval(check, 5000);
+  }
+
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      state.tab = btn.dataset.tab;
+      try {
+        if (state.tab === "history" && selectedNode()?.kind === "snapshot") await loadHistory(state.selectedId);
+        if (state.tab === "conflicts") await loadConflicts();
+        if (state.tab === "outbox") await loadOutbox();
+      } catch (err) {
+        setStatus(`加载失败：${err.message}`, "err");
+      }
+      renderContent();
+    });
+  });
+
+  $("refreshAllBtn").addEventListener("click", () => refreshAll(true));
+  $("refreshTreeBtn").addEventListener("click", () => refreshAll(false));
+  $("newDomainBtn").addEventListener("click", () => openCreateModal("domain", null));
+  $("newDirBtn").addEventListener("click", () => {
+    const parentId = selectedParentForCreate();
+    if (!parentId) { setStatus("请先在左侧选择一个域或目录（根目录请点 + 域）", "warn"); return; }
+    openCreateModal("directory", parentId);
+  });
+  $("newSnapBtn").addEventListener("click", () => {
+    const parentId = selectedParentForCreate();
+    if (!parentId) { setStatus("快照不能建在根目录，请先选择一个域或目录", "warn"); return; }
+    openCreateModal("snapshot", parentId);
+  });
+  $("shutdownBtn").addEventListener("click", async () => {
+    try {
+      await api("/api/shutdown", { method: "POST" });
+      setStatus("本地管理服务已停止，可直接关闭此标签页", "warn");
+      $("connDot").className = "dot err";
+    } catch (err) {
+      setStatus(`停止失败：${err.message}`, "err");
+    }
+  });
+
+  refreshAll(false);
+})();
+</script>
+</body>
+</html>
