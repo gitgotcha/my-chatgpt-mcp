@@ -482,16 +482,28 @@ function shape(row) {
 }
 
 /** A cloud client whose only job is transport; no identity, no accounts. */
-export function createRdsClient({ baseUrl, token, fetchImpl = fetch }) {
+export function createRdsClient({ baseUrl, token, fetchImpl = fetch, timeoutMs = 15_000 }) {
   if (typeof baseUrl !== "string" || !baseUrl.trim()) throw fail("invalid_base_url");
   if (typeof token !== "string" || !token.trim()) throw fail("invalid_token");
   const root = baseUrl.replace(/\/$/, "");
   async function call(body) {
-    const response = await fetchImpl(`${root}/rds`, {
+    const init = {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ protocol: PROTOCOL, apiVersion: 1, ...body })
-    });
+    };
+    if (timeoutMs > 0) init.signal = AbortSignal.timeout(timeoutMs);
+    let response;
+    try {
+      response = await fetchImpl(`${root}/rds`, init);
+    } catch (error) {
+      if (error?.name === "TimeoutError") {
+        const timeoutError = new Error("request_timeout", { cause: error });
+        timeoutError.code = "request_timeout";
+        throw timeoutError;
+      }
+      throw error;
+    }
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       const error = new Error(payload?.error?.code ?? `http_${response.status}`);

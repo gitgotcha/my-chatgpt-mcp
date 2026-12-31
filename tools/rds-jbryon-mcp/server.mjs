@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRdsClient, LocalOutbox } from "./outbox.mjs";
+import { createDynamicProxyFetch } from "./proxy-fetch.mjs";
 import { createRdsService, createToolHandler } from "./service.mjs";
 
 export const TOOL = {
@@ -43,7 +44,7 @@ export function createServer({ service }) {
   const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
 
   async function onRequest(request) {
-    if (!request || typeof request !== "object") return failure(null, -32600, "Invalid Request");
+    if (!request || typeof request !== "object" || Array.isArray(request)) return failure(null, -32600, "Invalid Request");
     const { id, method, params } = request;
     if (method === "initialize") {
       return reply(id, {
@@ -77,23 +78,40 @@ async function main() {
     return;
   }
   const outbox = new LocalOutbox({ path: defaultOutboxPath(), owner: `rds-jbryon-${process.pid}` });
-  const service = createRdsService({ outbox, client: createRdsClient({ baseUrl: url, token }) });
+  const service = createRdsService({
+    outbox,
+    client: createRdsClient({ baseUrl: url, token, fetchImpl: createDynamicProxyFetch() })
+  });
   const stop = service.startAutoSend({ intervalMs: 30_000 });
   const server = createServer({ service });
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
-  rl.on("line", async (line) => {
+  let pending = Promise.resolve();
+  rl.on("line", (line) => {
     if (!line.trim()) return;
-    let response;
-    try {
-      response = await server.onRequest(JSON.parse(line));
-    } catch (error) {
-      response = { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse_error" } };
-    }
-    if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
+    pending = pending.then(async () => {
+      let parsed;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse_error" } })}\n`);
+        return;
+      }
+      let response;
+      try {
+        response = await server.onRequest(parsed);
+      } catch (error) {
+        const code = typeof error?.code === "string" && error.code ? error.code : "internal_error";
+        const detail = typeof error?.cause?.code === "string" && error.cause.code ? `${code}:${error.cause.code}` : code;
+        response = { jsonrpc: "2.0", id: parsed?.id ?? null, error: { code: -32603, message: detail } };
+      }
+      if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
+    });
   });
   rl.on("close", () => {
-    stop();
-    service.close();
+    pending.finally(() => {
+      stop();
+      service.close();
+    });
   });
 }
 

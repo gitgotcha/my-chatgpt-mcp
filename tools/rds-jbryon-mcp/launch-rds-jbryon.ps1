@@ -16,7 +16,7 @@ if (-not $tokenMatch.Success) {
   exit 2
 }
 
-$env:RDS_URL = "https://rds-jbryon.qiaobingyuan886.workers.dev/rds"
+$env:RDS_URL = "https://rds-jbryon.qiaobingyuan886.workers.dev"
 $env:RDS_TOKEN = $tokenMatch.Groups[1].Value
 if (-not $env:RDS_OUTBOX) {
   $outboxDirectory = Join-Path $env:LOCALAPPDATA "ReliableDriveSync"

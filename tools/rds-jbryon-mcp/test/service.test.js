@@ -243,6 +243,21 @@ test("the cloud client sends task.retry as a protocol-pinned admin action", asyn
   });
 });
 
+test("the cloud client aborts stalled requests with request_timeout", async () => {
+  const client = createRdsClient({
+    baseUrl: "https://rds.example.test/",
+    token: "secret-token",
+    timeoutMs: 30,
+    fetchImpl: (_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+    })
+  });
+  await assert.rejects(
+    () => client.read("capabilities", {}),
+    (error) => error.code === "request_timeout"
+  );
+});
+
 test("parallel submits never open two network sends", async () => {
   await withOutbox(async ({ outbox }) => {
     let active = 0;
